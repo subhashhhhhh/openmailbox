@@ -20,6 +20,9 @@ const FETCH_BATCH_SIZE: usize = 50;
 const RECLASSIFY_BATCHES: usize = 20;
 const CONNECTION_IDLE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const CONNECTION_CHECK_AFTER_MS: i64 = 30 * 1000;
+// A connection left unused may be dead without the socket knowing (mobile NAT, the phone sleeping).
+// It gets this long to answer NOOP before a fresh connection is opened in its place.
+const STALE_CONNECTION_GRACE: Duration = Duration::from_millis(1500);
 const MAILBOX_LIST_MAX_AGE: Duration = Duration::from_secs(15 * 60);
 const FLAG_RESYNC_INTERVAL_MS: i64 = 5 * 60 * 1000;
 const ONE_DAY_MS: i64 = 24 * 60 * 60 * 1000;
@@ -76,6 +79,9 @@ pub struct Worker {
     mailbox_list_refreshed_at: Option<Instant>,
     failed: bool,
     synced_at: Option<i64>,
+    /// A reader only serves body, attachment and source fetches, on its own connection, so opening
+    /// a message never waits behind a sync.
+    reader: bool,
 }
 
 impl Worker {
@@ -104,7 +110,13 @@ impl Worker {
             mailbox_list_refreshed_at: None,
             failed: false,
             synced_at: None,
+            reader: false,
         }
+    }
+
+    pub fn into_reader(mut self) -> Worker {
+        self.reader = true;
+        self
     }
 
     pub async fn run(mut self) {
@@ -112,7 +124,12 @@ impl Worker {
             let command = match self.deferred.pop_front() {
                 Some(command) => command,
                 None => {
-                    let retry_delay = self.next_retry_delay();
+                    // Only the main worker replays queued operations.
+                    let retry_delay = if self.reader {
+                        None
+                    } else {
+                        self.next_retry_delay()
+                    };
                     tokio::select! {
                         command = self.receiver.recv() => match command {
                             Some(command) => command,
@@ -135,6 +152,16 @@ impl Worker {
     }
 
     async fn handle(&mut self, command: Command) {
+        if self.reader {
+            match command {
+                Command::Disconnect => self.disconnect().await,
+                urgent @ (Command::FetchBody { .. }
+                | Command::SaveAttachment { .. }
+                | Command::SaveSource { .. }) => self.handle_urgent(urgent).await,
+                _ => {}
+            }
+            return;
+        }
         match command {
             Command::Sync { mailbox_ids, force } => {
                 let mut targets = mailbox_ids;
@@ -308,12 +335,36 @@ impl Worker {
     }
 
     async fn take_connection(&mut self) -> Result<ImapConnection> {
-        if let Some(mut connection) = self.connection.take() {
-            let idle = now_millis() - self.connection_used_at > CONNECTION_CHECK_AFTER_MS;
-            if !idle || connection.noop().await.is_ok() {
-                return Ok(connection);
-            }
+        let Some(mut connection) = self.connection.take() else {
+            return self.connect().await;
+        };
+        if now_millis() - self.connection_used_at <= CONNECTION_CHECK_AFTER_MS {
+            return Ok(connection);
         }
+        // Check the old connection, but do not wait the whole NOOP timeout on a dead one: after a
+        // short grace, open a fresh connection and keep whichever is ready first.
+        let fresh = async {
+            tokio::time::sleep(STALE_CONNECTION_GRACE).await;
+            self.connect().await
+        };
+        tokio::pin!(fresh);
+        let alive = {
+            let check = connection.noop();
+            tokio::pin!(check);
+            tokio::select! {
+                biased;
+                checked = &mut check => Ok(checked.is_ok()),
+                opened = &mut fresh => Err(opened),
+            }
+        };
+        match alive {
+            Ok(true) => Ok(connection),
+            Ok(false) => fresh.await,
+            Err(opened) => opened,
+        }
+    }
+
+    async fn connect(&self) -> Result<ImapConnection> {
         let credential = self.credential().await?;
         proto_imap::connect(&self.account.imap, &self.account.username, &credential).await
     }

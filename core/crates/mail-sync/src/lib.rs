@@ -63,6 +63,8 @@ struct AccountHandle {
     tokens: TokenCache,
     commands: mpsc::UnboundedSender<Command>,
     worker: JoinHandle<()>,
+    reader_commands: mpsc::UnboundedSender<Command>,
+    reader: JoinHandle<()>,
     heartbeat: Heartbeat,
     idle: Option<JoinHandle<()>>,
     idle_refresh: Arc<Notify>,
@@ -162,8 +164,21 @@ impl Engine {
             receiver,
         );
         let heartbeat = worker.heartbeat.clone();
+        let (reader_commands, reader_receiver) = mpsc::unbounded_channel();
+        let reader = Worker::new(
+            account.clone(),
+            secret.clone(),
+            smtp_secret.clone(),
+            tokens.clone(),
+            self.store.clone(),
+            self.events.clone(),
+            reader_receiver,
+        )
+        .into_reader();
         AccountHandle {
             worker: self.runtime.spawn(worker.run()),
+            reader_commands,
+            reader: self.runtime.spawn(reader.run()),
             account,
             secret,
             smtp_secret,
@@ -182,6 +197,7 @@ impl Engine {
                 continue;
             }
             handle.worker.abort();
+            handle.reader.abort();
             if let Some(idle) = handle.idle.take() {
                 idle.abort();
             }
@@ -214,13 +230,17 @@ impl Engine {
         }
     }
 
+    /// Sends a fetch to the account's reader, which has its own connection, so it never waits
+    /// behind a sync on the main worker.
     async fn request<T>(
         &self,
         account_id: &str,
         command: impl FnOnce(oneshot::Sender<Result<T>>) -> Command,
     ) -> Result<T> {
         let (reply, response) = oneshot::channel();
-        self.dispatch(account_id, command(reply));
+        if let Some(handle) = self.accounts().get(account_id) {
+            let _ = handle.reader_commands.send(command(reply));
+        }
         response.await.map_err(|_| Error::NotFound)?
     }
 
@@ -613,6 +633,7 @@ impl Engine {
         let account = self.store.account(account_id)?;
         if let Some(handle) = self.accounts().get_mut(account_id) {
             handle.worker.abort();
+            handle.reader.abort();
             if let Some(idle) = handle.idle.take() {
                 idle.abort();
             }
@@ -658,6 +679,7 @@ impl Engine {
     pub fn remove_account(&self, account_id: &str) -> Result<()> {
         if let Some(handle) = self.accounts().remove(account_id) {
             handle.worker.abort();
+            handle.reader.abort();
             if let Some(idle) = handle.idle {
                 idle.abort();
             }
@@ -1188,6 +1210,7 @@ impl Engine {
                 idle.abort();
             }
             let _ = handle.commands.send(Command::Disconnect);
+            let _ = handle.reader_commands.send(Command::Disconnect);
         }
     }
 

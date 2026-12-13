@@ -27,6 +27,19 @@ describe('background check', () => {
     expect(Notifications.setBadgeCountAsync).toHaveBeenCalledWith(5);
   });
 
+  it('downloads the bodies of new mail so opening it from the notification is instant', async () => {
+    const message = makeNewMessage();
+    core.checkNewMail.mockResolvedValue([message]);
+    await runBackgroundCheck();
+    expect(core.body).toHaveBeenCalledWith(message.email.id);
+  });
+
+  it('still succeeds when a body cannot be downloaded', async () => {
+    core.checkNewMail.mockResolvedValue([makeNewMessage()]);
+    core.body.mockRejectedValueOnce(new Error('offline'));
+    expect(await runBackgroundCheck()).toBe('newData');
+  });
+
   it('clears the notifications of mail read elsewhere after the check', async () => {
     await runBackgroundCheck();
     expect(Notifications.getPresentedNotificationsAsync).toHaveBeenCalled();
