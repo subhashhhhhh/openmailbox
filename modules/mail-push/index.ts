@@ -5,6 +5,11 @@ type MailPushModule = {
   stop(): void;
   kick(): void;
   isIgnoringBatteryOptimizations(): boolean;
+  unifiedPushDistributors(): string[];
+  unifiedPushEndpoint(): string | null;
+  unifiedPushError(): string | null;
+  registerUnifiedPush(): Promise<boolean>;
+  unregisterUnifiedPush(): void;
 };
 
 export const MailPush = requireOptionalNativeModule<MailPushModule>('MailPush');

@@ -113,6 +113,11 @@ jest.mock('./modules/mail-push', () => ({
     stop: jest.fn(),
     kick: jest.fn(),
     isIgnoringBatteryOptimizations: jest.fn(() => true),
+    unifiedPushDistributors: jest.fn(() => []),
+    unifiedPushEndpoint: jest.fn(() => null),
+    unifiedPushError: jest.fn(() => null),
+    registerUnifiedPush: jest.fn(() => Promise.resolve(true)),
+    unregisterUnifiedPush: jest.fn(),
   },
 }));
 

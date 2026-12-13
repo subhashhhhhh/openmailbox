@@ -1,0 +1,61 @@
+name: Sideload APK (UnifiedPush)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ntfy-push]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "lts/*"
+
+      - run: corepack enable
+
+      - run: yarn install --immutable
+
+      - name: Use JDK 17 and free runner disk space
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost
+          df -h /
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build the Rust core
+        run: env -u ANDROID_NDK_HOME tools/build-core.sh android --release
+
+      - name: Prebuild the Android project
+        run: |
+          rm -rf android ios
+          npx expo prebuild --platform android --no-install
+
+      - name: Assemble release APK (arm64, debug-signed)
+        working-directory: android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: Rename
+        run: |
+          apk=$(ls android/app/build/outputs/apk/release/*.apk | head -1)
+          cp "$apk" "OpenMailbox-ntfy-${GITHUB_SHA::7}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openmailbox-ntfy-apk
+          path: OpenMailbox-ntfy-*.apk
+
+      - name: Publish rolling release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ntfy-latest -y --cleanup-tag || true
+          gh release create ntfy-latest OpenMailbox-ntfy-*.apk --title "Open Mailbox + UnifiedPush (${GITHUB_SHA::7})" --notes "Sideload build with UnifiedPush/ntfy notifications. Debug-signed." --prerelease

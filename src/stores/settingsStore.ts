@@ -57,6 +57,7 @@ interface SettingsState {
   identities: Record<string, Identity[]>;
   notificationsEnabled: boolean;
   pushEnabled: boolean;
+  unifiedPushEnabled: boolean;
   silencedAccountIds: string[];
   notificationCategories: Record<string, Category[]>;
   inboxFilter: InboxFilter;
@@ -85,6 +86,7 @@ interface SettingsState {
   forgetAccount: (accountId: string) => void;
   setNotificationsEnabled: (enabled: boolean) => void;
   setPushEnabled: (enabled: boolean) => void;
+  setUnifiedPushEnabled: (enabled: boolean) => void;
   setAccountNotified: (accountId: string, notified: boolean) => void;
   setNotificationCategories: (accountId: string, categories: Category[]) => void;
   setInboxFilter: (filter: InboxFilter) => void;
@@ -117,6 +119,7 @@ export const useSettingsStore = create<SettingsState>()(
       identities: {},
       notificationsEnabled: true,
       pushEnabled: true,
+      unifiedPushEnabled: false,
       silencedAccountIds: [],
       notificationCategories: {},
       inboxFilter: 'primary',
@@ -140,6 +143,7 @@ export const useSettingsStore = create<SettingsState>()(
       setDefaultAccountId: (defaultAccountId) => set({ defaultAccountId }),
       setNotificationsEnabled: (notificationsEnabled) => set({ notificationsEnabled }),
       setPushEnabled: (pushEnabled) => set({ pushEnabled }),
+      setUnifiedPushEnabled: (unifiedPushEnabled) => set({ unifiedPushEnabled }),
       setInboxFilter: (inboxFilter) => set({ inboxFilter }),
       setCategoriesEnabled: (categoriesEnabled) => set({ categoriesEnabled }),
       setFilterEnabled: (filterEnabled) => set({ filterEnabled }),
@@ -228,6 +232,7 @@ export const useSettingsStore = create<SettingsState>()(
         identities,
         notificationsEnabled,
         pushEnabled,
+        unifiedPushEnabled,
         silencedAccountIds,
         notificationCategories,
         inboxFilter,
@@ -256,6 +261,7 @@ export const useSettingsStore = create<SettingsState>()(
         identities,
         notificationsEnabled,
         pushEnabled,
+        unifiedPushEnabled,
         silencedAccountIds,
         notificationCategories,
         inboxFilter,

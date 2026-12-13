@@ -14,6 +14,12 @@
         android:value="Keeps a connection to the user's own IMAP server to show new mail as it arrives. No push server exists for this app." />
     </service>
     <service android:name="expo.modules.mailpush.PushTaskService" android:exported="false" />
+    <service android:name="expo.modules.mailpush.WakeTaskService" android:exported="false" />
+    <service android:name="expo.modules.mailpush.UnifiedPushService" android:exported="false">
+      <intent-filter>
+        <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
+      </intent-filter>
+    </service>
     <receiver android:name="expo.modules.mailpush.PushAlarmReceiver" android:exported="false" />
     <receiver android:name="expo.modules.mailpush.BootReceiver" android:exported="true">
       <intent-filter>

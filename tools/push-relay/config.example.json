@@ -1,0 +1,11 @@
+{
+  "endpoints": ["https://ntfy.sh/upXXXXXXXXXXXX?up=1"],
+  "accounts": [
+    {
+      "name": "gmail",
+      "host": "imap.gmail.com",
+      "user": "you@gmail.com",
+      "password_env": "GMAIL_PASSWORD"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+services:
+  push-relay:
+    build: .
+    container_name: openmailbox-push-relay
+    restart: unless-stopped
+    volumes:
+      - ./config.json:/config/config.json:ro
+    env_file: .env

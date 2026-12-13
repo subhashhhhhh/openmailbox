@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Alert, AppState, Linking, Platform, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Linking, Platform, Share, StyleSheet, View } from 'react-native';
 import * as BackgroundTask from 'expo-background-task';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { useRouter, useTheme } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { BatteryWarning, Bell, TriangleAlert, Zap } from 'lucide-react-native';
+import { BatteryWarning, Bell, Link, Radio, TriangleAlert, Zap } from 'lucide-react-native';
 
 import { MailPush } from '../../../modules/mail-push';
 
@@ -13,6 +13,7 @@ import { accountName } from '@/features/accounts/accountName';
 import { PRESENTATION, filterOf, notifiedCategories } from '@/features/categories/categories';
 import { SettingsPage } from '@/features/settings/components/SettingsPage';
 import { requestNotificationPermission } from '@/services/notifications';
+import { unifiedPushAvailable } from '@/services/push';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { accountColor } from '@/theme';
 import { FormSection, ListRow, Toggle } from '@/ui/components';
@@ -33,7 +34,24 @@ export default function NotificationSettingsScreen() {
   const canPush = Platform.OS === 'android' && MailPush !== null;
   const [batteryOptimised, setBatteryOptimised] = useState(() => canPush && MailPush?.isIgnoringBatteryOptimizations() === false);
   const [refreshBlocked, setRefreshBlocked] = useState(false);
-  const batteryLimited = canPush && pushEnabled && batteryOptimised;
+  const unifiedPushEnabled = useSettingsStore((state) => state.unifiedPushEnabled);
+  const setUnifiedPushEnabled = useSettingsStore((state) => state.setUnifiedPushEnabled);
+  const [hasDistributor, setHasDistributor] = useState(() => unifiedPushAvailable());
+  const [endpoint, setEndpoint] = useState<string | null>(() => (canPush ? MailPush?.unifiedPushEndpoint() ?? null : null));
+  const [endpointError, setEndpointError] = useState<string | null>(null);
+  const batteryLimited = canPush && pushEnabled && !unifiedPushEnabled && batteryOptimised;
+
+  useEffect(() => {
+    if (!canPush || !pushEnabled || !unifiedPushEnabled) return;
+    // The endpoint arrives from the distributor a moment after registration.
+    const read = () => {
+      setEndpoint(MailPush?.unifiedPushEndpoint() ?? null);
+      setEndpointError(MailPush?.unifiedPushError() ?? null);
+    };
+    read();
+    const timer = setInterval(read, 1000);
+    return () => clearInterval(timer);
+  }, [canPush, pushEnabled, unifiedPushEnabled]);
 
   useEffect(() => {
     const readBackgroundLimits = () => {
@@ -43,6 +61,7 @@ export default function NotificationSettingsScreen() {
           .catch(() => undefined);
       } else if (MailPush) {
         setBatteryOptimised(!MailPush.isIgnoringBatteryOptimizations());
+        setHasDistributor(unifiedPushAvailable());
       }
     };
     if (Platform.OS === 'ios') readBackgroundLimits();
@@ -107,6 +126,34 @@ export default function NotificationSettingsScreen() {
               leading={<BatteryWarning size={22} color={colors.warning} />}
               onPress={() => {
                 IntentLauncher.startActivityAsync(IntentLauncher.ActivityAction.IGNORE_BATTERY_OPTIMIZATION_SETTINGS).catch(() => undefined);
+              }}
+            />
+          ) : null}
+        </FormSection>
+      ) : null}
+
+      {notificationsEnabled && canPush && pushEnabled ? (
+        <FormSection footer={hasDistributor || unifiedPushEnabled ? t('settings.unifiedPushHint') : t('settings.unifiedPushMissing')}>
+          <ListRow
+            title={t('settings.unifiedPush')}
+            leading={<Radio size={22} color={colors.primary} />}
+            trailing={
+              <Toggle
+                value={unifiedPushEnabled}
+                onValueChange={setUnifiedPushEnabled}
+                disabled={!hasDistributor && !unifiedPushEnabled}
+                accessibilityLabel={t('settings.unifiedPush')}
+              />
+            }
+          />
+          {unifiedPushEnabled ? (
+            <ListRow
+              title={t('settings.unifiedPushEndpoint')}
+              subtitle={endpoint ?? (endpointError ? `${t('settings.unifiedPushFailed')}: ${endpointError}` : t('settings.unifiedPushWaiting'))}
+              leading={<Link size={22} color={colors.primary} />}
+              disabled={!endpoint}
+              onPress={() => {
+                if (endpoint) Share.share({ message: endpoint }).catch(() => undefined);
               }}
             />
           ) : null}

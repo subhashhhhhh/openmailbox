@@ -19,7 +19,7 @@ import {
   inboxUnreadCount,
   updateBadge,
 } from '@/services/notifications';
-import { syncPush } from '@/services/push';
+import { syncPush, type PushMode } from '@/services/push';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 Notifications.setNotificationHandler({
@@ -42,6 +42,7 @@ export function NotificationBridge() {
   const hasAccount = useAccounts().length > 0;
   const notificationsEnabled = useSettingsStore((state) => state.notificationsEnabled);
   const pushEnabled = useSettingsStore((state) => state.pushEnabled);
+  const unifiedPushEnabled = useSettingsStore((state) => state.unifiedPushEnabled);
   const { i18n } = useTranslation();
   const appliedPushState = useRef<string | null>(null);
 
@@ -49,9 +50,10 @@ export function NotificationBridge() {
     const wanted = hasAccount && notificationsEnabled && pushEnabled;
     const applyPush = async () => {
       const enabled = wanted && (await Notifications.getPermissionsAsync()).granted;
-      const pushState = `${enabled}:${i18n.language}`;
+      const mode: PushMode = !enabled ? 'off' : unifiedPushEnabled ? 'unifiedpush' : 'service';
+      const pushState = `${mode}:${i18n.language}`;
       if (appliedPushState.current === pushState) return;
-      await syncPush(enabled);
+      await syncPush(mode);
       appliedPushState.current = pushState;
     };
     (async () => {
@@ -62,7 +64,7 @@ export function NotificationBridge() {
       if (state === 'active') applyPush().catch(() => undefined);
     });
     return () => subscription.remove();
-  }, [hasAccount, notificationsEnabled, pushEnabled, i18n.language]);
+  }, [hasAccount, notificationsEnabled, pushEnabled, unifiedPushEnabled, i18n.language]);
 
   useEffect(() => {
     updateBadge(unread).catch(() => undefined);
